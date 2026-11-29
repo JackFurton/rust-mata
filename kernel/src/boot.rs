@@ -1,6 +1,6 @@
 //! Reset path: vector table, RAM initialisation, entry into the kernel.
 
-use crate::{fault::fault_entry, sched::pend_sv, time::sys_tick};
+use crate::{console, fault::fault_entry, sched::pend_sv, time::sys_tick, uart};
 
 unsafe extern "C" {
     static mut __sbss: u32;
@@ -43,6 +43,22 @@ static EXCEPTIONS: [Vector; 14] = [
     Vector { handler: pend_sv },     // 14 PendSV
     Vector { handler: sys_tick },    // 15 SysTick
 ];
+
+/// Device interrupts, IRQ 0 up. The NVIC's ICTR reads 1 under QEMU, meaning 64
+/// lines, and the table covers all of them so that a stray enable lands in the
+/// fault report rather than jumping through whatever follows the table.
+#[used]
+#[unsafe(link_section = ".vector_table.interrupts")]
+static INTERRUPTS: [Vector; 64] = {
+    const UNHANDLED: Vector = Vector {
+        handler: fault_entry,
+    };
+    let mut table = [UNHANDLED; 64];
+    table[uart::IRQ as usize] = Vector {
+        handler: console::uart0,
+    };
+    table
+};
 
 /// First instruction executed after reset, with SP already loaded from the
 /// vector table. Nothing initialised yet: no statics, no heap, no stack frame

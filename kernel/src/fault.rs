@@ -112,6 +112,7 @@ fn exception_name(number: u32) -> &'static str {
         11 => "SVCall",
         14 => "PendSV",
         15 => "SysTick",
+        16.. => "unhandled interrupt",
         _ => "unknown",
     }
 }

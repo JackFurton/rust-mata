@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::{
-    debug,
+    console, debug,
     gpio::{self, Output, Pin},
     kprint, kprintln, sched, sync, time,
 };
@@ -41,6 +41,13 @@ pub fn delay() {
         end.since(start),
         end.ticks() < start.ticks()
     );
+}
+
+/// Every line so far is longer than the FIFO, so unless the TX interrupt is
+/// broken it has sent part of them.
+pub fn console() {
+    let sent = console::sent_by_interrupt();
+    kprintln!("  uart   irq {} (expect true)", sent > 0);
 }
 
 pub fn critical_sections() {

@@ -42,21 +42,24 @@ jobs:
       - run: rustup show && rustup target add thumbv7m-none-eabi
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-arm
-      # QEMU writes semihosting output to stderr, so the log has to capture both
-      # streams. cargo run also exits with the kernel's own semihosting exit
+      # Kernel output goes out on the UART, which QEMU puts on stdout, while
+      # semihosting (only the fallback before the console starts) goes to
+      # stderr. Grepping stdout alone is what checks that logging left
+      # semihosting. cargo run also exits with the kernel's own semihosting exit
       # code, which is checked separately: a panic or a fault fails the job even
       # if the expected lines were printed first.
       - name: Boot under QEMU
         shell: bash
         run: |
           set +e
-          timeout 60 cargo run --release 2>&1 | tee boot.log
+          timeout 60 cargo run --release | tee boot.log
           status=${PIPESTATUS[0]}
           set -e
           grep -q '\.data  0xc0ffee00' boot.log
           grep -q '\.bss   0x00000000' boot.log
           grep -q 'led    1 0' boot.log
           grep -Eq 'delay  20[12] ticks, wrapped true' boot.log
+          grep -q 'uart   irq true' boot.log
           grep -q 'nest   true true false' boot.log
           grep -q 'defer  true true' boot.log
           grep -q 'tasks  a0 b0 a1 b1 a2 b2' boot.log
@@ -69,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout 60 cargo run --release --features fault-demo 2>&1 | tee fault.log
+          timeout 60 cargo run --release --features fault-demo | tee fault.log
           status=${PIPESTATUS[0]}
           set -e
           grep -q 'fault: HardFault (exception 3)' fault.log
@@ -86,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout 60 cargo run --release --features overflow-demo 2>&1 | tee overflow.log
+          timeout 60 cargo run --release --features overflow-demo | tee overflow.log
           status=${PIPESTATUS[0]}
           set -e
           grep -q 'cfsr  0x[0-9a-f]* daccviol' overflow.log
