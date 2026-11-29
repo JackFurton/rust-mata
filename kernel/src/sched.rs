@@ -71,7 +71,7 @@ impl<const WORDS: usize> Stack<WORDS> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
+pub enum State {
     Ready,
     Sleeping(Instant),
     Exited,
@@ -192,10 +192,12 @@ fn add<const WORDS: usize>(
 
     sync::free(|cs| {
         let mut scheduler = SCHEDULER.borrow(cs).borrow_mut();
+        // An exited task's slot is free: nothing switches back to it, and its
+        // MPU region moves to the new stack's guard below.
         let slot = scheduler
             .tasks
             .iter()
-            .position(Option::is_none)
+            .position(|task| task.is_none_or(|t| t.state == State::Exited))
             .expect("too many tasks");
         scheduler.tasks[slot] = Some(Task {
             sp,
@@ -281,6 +283,29 @@ pub fn exit() -> ! {
     });
     yield_now();
     unreachable!("an exited task was scheduled");
+}
+
+#[derive(Clone, Copy)]
+pub struct TaskInfo {
+    pub priority: u8,
+    pub state: State,
+    pub running: bool,
+}
+
+/// Every slot as it stands, for the shell.
+pub fn tasks() -> [Option<TaskInfo>; MAX_TASKS] {
+    sync::free(|cs| {
+        let scheduler = SCHEDULER.borrow(cs).borrow();
+        let mut tasks = [None; MAX_TASKS];
+        for (slot, task) in scheduler.tasks.iter().enumerate() {
+            tasks[slot] = task.map(|t| TaskInfo {
+                priority: t.priority,
+                state: t.state,
+                running: scheduler.current == Some(slot),
+            });
+        }
+        tasks
+    })
 }
 
 /// The running task's slot, for the fault report. `None` before `start`, and

@@ -11,11 +11,13 @@ SRAM). Real hardware support comes later, behind a board abstraction.
 ## Run it
 
 ```sh
-cargo run              # builds, boots under QEMU, prints, exits
+cargo run              # builds, boots under QEMU, runs the checks, then a shell
 cargo run --release
 ```
 
-Kernel output goes to UART0, which QEMU connects to the terminal.
+Kernel output goes to UART0, which QEMU connects to the terminal. Once the boot
+checks pass you get a `mata>` prompt; `help` lists the commands, `exit` or
+Ctrl-A x quits.
 
 `cargo run` exits with the kernel's own exit status, so it doubles as the test
 harness.
@@ -45,6 +47,7 @@ kernel/src/gpio.rs   typestate GPIO pins
 kernel/src/uart.rs   PL011 UART driver
 kernel/src/nvic.rs   device interrupt enables
 kernel/src/ring.rs   fixed-size byte queue
+kernel/src/shell.rs  the command shell the kernel ends up in
 kernel/src/time.rs   SysTick, monotonic clock, delay
 kernel/src/sync.rs   critical sections, Mutex, Handoff
 kernel/src/sched.rs  tasks, stacks, the PendSV context switch
@@ -53,6 +56,7 @@ kernel/src/peripherals.rs  the one owner of every peripheral
 kernel/src/selftest.rs boot checks that CI greps
 kernel/src/misuse.rs code that must not compile, behind --features misuse-*
 kernel/src/demo.rs   deliberate faults, behind --features fault-demo / overflow-demo
+ci/shell.py          types ci/session.txt into the shell, one line per prompt
 ```
 
 ## Roadmap

@@ -28,7 +28,11 @@ const TXE: u32 = 1 << 8;
 const RXE: u32 = 1 << 9;
 
 /// Bits of IM and ICR.
+pub const INT_RX: u32 = 1 << 4;
 pub const INT_TX: u32 = 1 << 5;
+/// Bytes below the RX trigger level sitting unread for 32 bit periods. Without
+/// it, a keystroke on silicon waits until seven more arrive.
+pub const INT_RX_TIMEOUT: u32 = 1 << 6;
 
 pub const IRQ: u32 = 5;
 pub const FIFO_DEPTH: usize = 16;
@@ -112,6 +116,10 @@ impl Uart {
 
     pub fn listen(&mut self, interrupts: u32) {
         unsafe { mmio::write(IM, mmio::read(IM) | interrupts) }
+    }
+
+    pub fn unlisten(&mut self, interrupts: u32) {
+        unsafe { mmio::write(IM, mmio::read(IM) & !interrupts) }
     }
 
     pub fn clear(&mut self, interrupts: u32) {

@@ -1,0 +1,9 @@
+help
+echo hello   world
+echp\x7fo fixed
+frob
+uptime
+tasks
+echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+exit nope
+exit 3

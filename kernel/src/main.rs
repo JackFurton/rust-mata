@@ -23,10 +23,14 @@ mod sched;
     allow(dead_code, reason = "the demos replace the task check")
 )]
 mod selftest;
+#[cfg_attr(
+    any(feature = "fault-demo", feature = "overflow-demo"),
+    allow(dead_code, reason = "the demos stop before the shell")
+)]
+mod shell;
 mod sync;
 mod sysctl;
 mod time;
-#[allow(dead_code, reason = "receive arrives with the shell")]
 mod uart;
 
 #[cfg(any(
