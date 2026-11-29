@@ -2,6 +2,7 @@ use crate::{
     gpio::{self, Gpio},
     sysctl::Sysctl,
     time::SysTick,
+    uart::Uart0,
 };
 
 /// One owner per peripheral block. Reset builds exactly one and hands it to
@@ -16,6 +17,7 @@ pub struct Peripherals {
     pub gpio_e: Gpio<gpio::E>,
     pub gpio_f: Gpio<gpio::F>,
     pub gpio_g: Gpio<gpio::G>,
+    pub uart0: Uart0,
 }
 
 impl Peripherals {
@@ -33,6 +35,7 @@ impl Peripherals {
                 gpio_e: Gpio::steal(),
                 gpio_f: Gpio::steal(),
                 gpio_g: Gpio::steal(),
+                uart0: Uart0::steal(),
             }
         }
     }

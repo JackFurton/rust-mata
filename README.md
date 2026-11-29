@@ -15,6 +15,8 @@ cargo run              # builds, boots under QEMU, prints, exits
 cargo run --release
 ```
 
+Kernel output goes to UART0, which QEMU connects to the terminal.
+
 `cargo run` exits with the kernel's own exit status, so it doubles as the test
 harness.
 
@@ -35,10 +37,14 @@ kernel/link.x        memory map, vector table placement, section layout
 kernel/build.rs      hands link.x to the linker
 kernel/src/boot.rs   vector table, reset handler
 kernel/src/fault.rs  exception entry and fault reporting
-kernel/src/debug.rs  semihosting output and exit
+kernel/src/debug.rs  semihosting: early output and the exit status
+kernel/src/console.rs  kernel output, queued and sent from the UART interrupt
 kernel/src/mmio.rs   volatile access and bit-band aliases
 kernel/src/sysctl.rs clock gating and the PLL
 kernel/src/gpio.rs   typestate GPIO pins
+kernel/src/uart.rs   PL011 UART driver
+kernel/src/nvic.rs   device interrupt enables
+kernel/src/ring.rs   fixed-size byte queue
 kernel/src/time.rs   SysTick, monotonic clock, delay
 kernel/src/sync.rs   critical sections, Mutex, Handoff
 kernel/src/sched.rs  tasks, stacks, the PendSV context switch

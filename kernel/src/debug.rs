@@ -1,11 +1,11 @@
-//! Debug output over ARM semihosting.
+//! ARM semihosting: early output, and the exit status for the test harness.
 //!
 //! `bkpt #0xAB` traps to whatever is supervising the core (QEMU here, a
 //! debugger on real silicon) which then performs the I/O on our behalf. It
 //! needs no peripheral, so it works before any clock or UART is configured,
 //! which is why the earliest boot code can talk. It is also synchronous and
-//! very slow, and it hangs the core if nothing is supervising, so it stays a
-//! bring-up tool rather than a logging transport.
+//! very slow, and it hangs the core if nothing is supervising, so output moves
+//! to the UART once the console starts.
 
 use core::fmt::{self, Write};
 
@@ -71,27 +71,16 @@ pub fn print(args: fmt::Arguments<'_>) {
     out.flush();
 }
 
-pub fn println(s: &str) {
-    print(format_args!("{s}\n"));
-}
-
 /// Stop the machine, reporting `code` to the supervisor. Under QEMU this exits
 /// with that status, which is how the integration tests pass or fail.
 pub fn exit(code: u32) -> ! {
+    // Output queued from a handler waits on an interrupt that will not run
+    // again, and on silicon the FIFO still holds the last line. That tail is
+    // usually what explains the exit code.
+    crate::console::flush();
     let block = [APP_EXIT, code];
     unsafe { call(SYS_EXIT_EXTENDED, &raw const block as u32) };
 
     // Reached only when nothing is listening for the exit request.
     crate::fault::halt()
-}
-
-#[macro_export]
-macro_rules! kprint {
-    ($($arg:tt)*) => { $crate::debug::print(format_args!($($arg)*)) };
-}
-
-#[macro_export]
-macro_rules! kprintln {
-    () => { $crate::debug::println("") };
-    ($($arg:tt)*) => { $crate::debug::print(format_args!("{}\n", format_args!($($arg)*))) };
 }

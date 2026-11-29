@@ -22,6 +22,7 @@ SECTIONS
     LONG(__stack_top);
     KEEP(*(.vector_table.reset));
     KEEP(*(.vector_table.exceptions));
+    KEEP(*(.vector_table.interrupts));
   } > FLASH
 
   .text :
@@ -63,5 +64,5 @@ SECTIONS
   }
 }
 
-ASSERT(SIZEOF(.vector_table) == 64, "vector table is not 16 words");
+ASSERT(SIZEOF(.vector_table) == (16 + 64) * 4, "vector table is not 16 + 64 words");
 ASSERT(__ebss <= __stack_top, "RAM overflow: .bss collides with the stack");

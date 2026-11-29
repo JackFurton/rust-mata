@@ -23,6 +23,15 @@ pub fn masked() -> bool {
     primask & 1 != 0
 }
 
+/// Whether an exception handler is running, rather than thread mode.
+pub fn in_handler() -> bool {
+    let ipsr: u32;
+    unsafe {
+        core::arch::asm!("mrs {}, IPSR", out(reg) ipsr, options(nomem, nostack, preserves_flags))
+    };
+    ipsr != 0
+}
+
 /// Run `f` with interrupts masked, then put PRIMASK back as it was. Restoring
 /// rather than unmasking is what lets these nest: an inner `free` must not
 /// unmask in the middle of an outer one.

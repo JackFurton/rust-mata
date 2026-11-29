@@ -2,6 +2,7 @@
 #![no_main]
 
 mod boot;
+mod console;
 mod debug;
 mod fault;
 #[allow(
@@ -11,9 +12,11 @@ mod fault;
 mod gpio;
 mod mmio;
 mod mpu;
+mod nvic;
 mod panic;
 #[allow(dead_code, reason = "most ports are not split yet")]
 mod peripherals;
+mod ring;
 mod sched;
 #[cfg_attr(
     any(feature = "fault-demo", feature = "overflow-demo"),
@@ -23,6 +26,8 @@ mod selftest;
 mod sync;
 mod sysctl;
 mod time;
+#[allow(dead_code, reason = "receive arrives with the shell")]
+mod uart;
 
 #[cfg(any(
     feature = "misuse-pin-twice",
@@ -35,6 +40,18 @@ mod misuse;
 mod demo;
 
 fn kernel_main(mut p: peripherals::Peripherals) -> ! {
+    // The baud divisor comes from the core clock, so the PLL goes first.
+    let clocks = p.sysctl.use_pll();
+    let pins = p.gpio_a.split(&mut p.sysctl);
+    let uart = p.uart0.configure(
+        pins.pa1.into_alternate(),
+        pins.pa0.into_alternate(),
+        &mut p.sysctl,
+        clocks,
+        115_200,
+    );
+    console::start(uart);
+
     kprintln!("mata: boot");
     selftest::ram();
 
@@ -42,9 +59,9 @@ fn kernel_main(mut p: peripherals::Peripherals) -> ! {
     let mut led = pins.pf0.into_output();
     selftest::gpio(&mut led);
 
-    let clocks = p.sysctl.use_pll();
     time::start(p.syst, clocks);
     selftest::delay();
+    selftest::console();
     selftest::critical_sections();
 
     sync::free(|cs| fault::FAULT_LED.give(cs, led));

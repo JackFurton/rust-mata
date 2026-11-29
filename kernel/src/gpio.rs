@@ -22,6 +22,7 @@ pub trait Port {
 
 pub struct Disabled;
 pub struct Output;
+pub struct Alternate;
 pub struct Input<Pull>(PhantomData<Pull>);
 pub struct Floating;
 pub struct PullUp;
@@ -49,6 +50,12 @@ impl<P: Port, const N: u8, Mode> Pin<P, N, Mode> {
         }
     }
 
+    /// # Safety
+    /// Whoever holds this pin must never use it again.
+    pub(crate) const unsafe fn steal() -> Self {
+        Self::new()
+    }
+
     fn into_mode<M>(self) -> Pin<P, N, M> {
         Pin::new()
     }
@@ -62,6 +69,17 @@ impl<P: Port, const N: u8, Mode> Pin<P, N, Mode> {
         self.configure(PUR, false);
         self.configure(PDR, false);
         self.configure(DIR, true);
+        self.configure(DEN, true);
+        self.into_mode()
+    }
+
+    /// Hands the pin to its peripheral. The LM3S6965 has one alternate function
+    /// per pin and no PCTL, so AFSEL alone picks it, and the drivers that take
+    /// these pins name the exact ones they need.
+    pub fn into_alternate(self) -> Pin<P, N, Alternate> {
+        self.configure(PUR, false);
+        self.configure(PDR, false);
+        self.configure(AFSEL, true);
         self.configure(DEN, true);
         self.into_mode()
     }
