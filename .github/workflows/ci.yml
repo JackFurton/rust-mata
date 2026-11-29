@@ -19,6 +19,20 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo clippy --all-targets --features fault-demo -- -D warnings
       - run: cargo build --release
+      # The GPIO types promise a pin is configured once and only read as an
+      # input. Each misuse feature breaks one promise and must fail to build
+      # with the named error; a build that succeeds means the promise is gone.
+      - name: Typestate misuse does not compile
+        shell: bash
+        run: |
+          for case in pin-twice:E0382 read-output:E0599; do
+            feature="misuse-${case%%:*}"
+            if cargo build --features "$feature" 2> misuse.log; then
+              echo "$feature built, and must not"
+              exit 1
+            fi
+            grep -q "error\[${case##*:}\]" misuse.log || { cat misuse.log; exit 1; }
+          done
 
   boot:
     runs-on: ubuntu-latest
@@ -40,6 +54,7 @@ jobs:
           set -e
           grep -q '\.data  0xc0ffee00' boot.log
           grep -q '\.bss   0x00000000' boot.log
+          grep -q 'led    1 0' boot.log
           test "$status" -eq 0
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.

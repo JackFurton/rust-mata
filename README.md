@@ -36,6 +36,11 @@ kernel/build.rs      hands link.x to the linker
 kernel/src/boot.rs   vector table, reset handler
 kernel/src/fault.rs  exception entry and fault reporting
 kernel/src/debug.rs  semihosting output and exit
+kernel/src/mmio.rs   volatile access and bit-band aliases
+kernel/src/sysctl.rs peripheral clock gating
+kernel/src/gpio.rs   typestate GPIO pins
+kernel/src/peripherals.rs  the one owner of every peripheral
+kernel/src/misuse.rs code that must not compile, behind --features misuse-*
 kernel/src/demo.rs   deliberate faults, behind --features fault-demo
 ```
 
