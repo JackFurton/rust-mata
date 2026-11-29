@@ -1,7 +1,9 @@
 //! A deliberate fault, so the reporting in `fault` can be checked rather than
 //! eyeballed. Built only under the `fault-demo` feature.
 
-use crate::{debug, fault::FAULT_LED, sync};
+use crate::{debug, fault::FAULT_LED, sched, sync};
+
+pub static STACK: sched::Stack<256> = sched::Stack::new();
 
 /// `udf` is the architecturally undefined instruction. It raises UsageFault
 /// with CFSR.UNDEFINSTR, and the stacked PC points at the instruction itself
