@@ -62,5 +62,5 @@ unsafe extern "C" fn reset() -> ! {
         core::ptr::copy_nonoverlapping(&raw const __sidata, sdata, data_words);
     }
 
-    crate::kernel_main()
+    crate::kernel_main(unsafe { crate::peripherals::Peripherals::steal() })
 }
