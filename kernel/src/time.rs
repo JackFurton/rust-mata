@@ -60,6 +60,7 @@ pub fn pend_tick() {
 
 pub extern "C" fn sys_tick() {
     TICKS.fetch_add(1, Ordering::Relaxed);
+    crate::sched::tick();
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,8 +71,22 @@ impl Instant {
         Self(TICKS.load(Ordering::Relaxed))
     }
 
+    pub const fn from_ticks(ticks: u32) -> Self {
+        Self(ticks)
+    }
+
     pub fn ticks(self) -> u32 {
         self.0
+    }
+
+    pub fn plus(self, ticks: u32) -> Self {
+        Self(self.0.wrapping_add(ticks))
+    }
+
+    /// Whether `deadline` has come, treating anything up to 2^31 ticks behind
+    /// as past and anything ahead as future.
+    pub fn is_at_or_after(self, deadline: Instant) -> bool {
+        self.since(deadline) < 1 << 31
     }
 
     /// Ticks from `earlier` to `self`, correct across the wrap provided the two

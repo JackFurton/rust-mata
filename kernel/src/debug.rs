@@ -9,7 +9,7 @@
 
 use core::fmt::{self, Write};
 
-const SYS_WRITEC: u32 = 0x03;
+const SYS_WRITE0: u32 = 0x04;
 const SYS_EXIT_EXTENDED: u32 = 0x20;
 const APP_EXIT: u32 = 0x2_0026;
 
@@ -26,24 +26,53 @@ unsafe fn call(op: u32, arg: u32) -> u32 {
     ret
 }
 
-struct Semihost;
+/// Output goes out in one trap per buffer rather than one per byte. A trap is a
+/// single instruction, so a line that fits the buffer cannot be split by a
+/// preempting task printing its own.
+struct Semihost {
+    bytes: [u8; 128],
+    len: usize,
+}
+
+impl Semihost {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 128],
+            len: 0,
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.len > 0 {
+            // SYS_WRITE0 takes a NUL-terminated string.
+            self.bytes[self.len] = 0;
+            unsafe { call(SYS_WRITE0, self.bytes.as_ptr() as u32) };
+            self.len = 0;
+        }
+    }
+}
 
 impl Write for Semihost {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for byte in s.bytes() {
-            unsafe { call(SYS_WRITEC, &raw const byte as u32) };
+        for &byte in s.as_bytes() {
+            if self.len == self.bytes.len() - 1 {
+                self.flush();
+            }
+            self.bytes[self.len] = byte;
+            self.len += 1;
         }
         Ok(())
     }
 }
 
 pub fn print(args: fmt::Arguments<'_>) {
-    let _ = Semihost.write_fmt(args);
+    let mut out = Semihost::new();
+    let _ = out.write_fmt(args);
+    out.flush();
 }
 
 pub fn println(s: &str) {
-    let _ = Semihost.write_str(s);
-    let _ = Semihost.write_str("\n");
+    print(format_args!("{s}\n"));
 }
 
 /// Stop the machine, reporting `code` to the supervisor. Under QEMU this exits

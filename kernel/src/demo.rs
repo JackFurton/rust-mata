@@ -13,7 +13,7 @@ pub static STACK: sched::Stack<256> = sched::Stack::new();
 /// function gets a frame-pointer prologue at `opt-level = 1`, which put the
 /// fault two instructions in and made the expected address profile-dependent.
 #[unsafe(naked)]
-pub extern "C" fn fault_site() -> ! {
+pub extern "C" fn fault_site(_: usize) -> ! {
     core::arch::naked_asm!("udf #0")
 }
 
@@ -21,7 +21,7 @@ pub extern "C" fn fault_site() -> ! {
 pub fn check(pc: u32) -> ! {
     // A function's address in Rust carries the thumb bit, since that is what a
     // branch needs to stay in thumb state. The core strips it before stacking.
-    let site: extern "C" fn() -> ! = fault_site;
+    let site: extern "C" fn(usize) -> ! = fault_site;
     let expected = (site as usize as u32) & !1;
 
     let pc_ok = pc == expected;
