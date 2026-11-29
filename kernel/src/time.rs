@@ -4,6 +4,9 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::{mmio, sysctl::Clocks};
 
+const ICSR: usize = 0xE000_ED04;
+const PENDSTSET: u32 = 1 << 26;
+
 const SYST_CSR: usize = 0xE000_E010;
 const SYST_RVR: usize = 0xE000_E014;
 const SYST_CVR: usize = 0xE000_E018;
@@ -43,6 +46,15 @@ pub fn start(_syst: SysTick, clocks: Clocks) {
         mmio::write(SYST_RVR, reload);
         mmio::write(SYST_CVR, 0);
         mmio::write(SYST_CSR, CLKSOURCE_CORE | TICKINT | ENABLE);
+    }
+}
+
+/// Raise SysTick now, as if a tick had arrived, which costs the clock a tick.
+/// The barriers make it take effect before the next instruction unless masked.
+pub fn pend_tick() {
+    unsafe {
+        mmio::write(ICSR, PENDSTSET);
+        core::arch::asm!("dsb", "isb", options(nostack, preserves_flags));
     }
 }
 

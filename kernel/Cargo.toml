@@ -16,3 +16,4 @@ fault-demo = []
 # Each must fail to build; CI checks the error. Never enable with --all-features.
 misuse-pin-twice = []
 misuse-read-output = []
+misuse-share-unsend = []
