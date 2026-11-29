@@ -52,6 +52,7 @@ pub unsafe extern "C" fn fault_entry() {
         "mrs r0, psp",
         "2:",
         "mrs r1, ipsr", // which exception; 0 would mean thread mode
+        "mov r2, lr",
         "b {report}",
         report = sym report,
     )
@@ -113,7 +114,7 @@ fn exception_name(number: u32) -> &'static str {
 /// handler, and the only output is QEMU's own `Lockup: can't escalate 3 to
 /// HardFault`. Everything below therefore reads memory it was handed and does
 /// nothing that could fault on its own.
-extern "C" fn report(frame: *const ExceptionFrame, exception: u32) -> ! {
+extern "C" fn report(frame: *const ExceptionFrame, exception: u32, exc_return: u32) -> ! {
     // Safe as long as the stacking itself succeeded. It may not have: a fault
     // while pushing the frame sets CFSR.STKERR and leaves this pointing at
     // whatever the stack pointer had reached, so the values below are evidence
@@ -128,6 +129,8 @@ extern "C" fn report(frame: *const ExceptionFrame, exception: u32) -> ! {
         exception_name(exception),
         exception
     );
+    let stack = if exc_return & 4 != 0 { "psp" } else { "msp" };
+    crate::kprintln!("  stack {stack} {:#010x}", frame as *const _ as u32);
     crate::kprintln!("  pc    {:#010x}", frame.pc);
     crate::kprintln!("  lr    {:#010x}", frame.lr);
     crate::kprintln!("  xpsr  {:#010x}", frame.xpsr);
