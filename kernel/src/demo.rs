@@ -1,7 +1,7 @@
 //! A deliberate fault, so the reporting in `fault` can be checked rather than
 //! eyeballed. Built only under the `fault-demo` feature.
 
-use crate::debug;
+use crate::{debug, fault::FAULT_LED, sync};
 
 /// `udf` is the architecturally undefined instruction. It raises UsageFault
 /// with CFSR.UNDEFINSTR, and the stacked PC points at the instruction itself
@@ -22,11 +22,16 @@ pub fn check(pc: u32) -> ! {
     let site: extern "C" fn() -> ! = fault_site;
     let expected = (site as usize as u32) & !1;
 
-    if pc == expected {
+    let pc_ok = pc == expected;
+    if pc_ok {
         crate::kprintln!("demo: pc matches fault_site");
-        debug::exit(0)
+    } else {
+        crate::kprintln!("demo: pc {pc:#010x} is not fault_site {expected:#010x}");
     }
 
-    crate::kprintln!("demo: pc {pc:#010x} is not fault_site {expected:#010x}");
-    debug::exit(1)
+    let lit = sync::free(|cs| FAULT_LED.try_with(cs, |led| led.is_set_high()));
+    let led_ok = lit == Some(true);
+    crate::kprintln!("demo: fault led {}", if led_ok { "lit" } else { "dark" });
+
+    debug::exit(if pc_ok && led_ok { 0 } else { 1 })
 }

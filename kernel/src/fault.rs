@@ -14,6 +14,14 @@ mod scb {
     pub const BFAR: *const u32 = 0xE000_ED38 as *const u32;
 }
 
+use crate::{
+    gpio::{self, Output, Pin},
+    sync::{self, Handoff},
+};
+
+/// Lit by the fault report, for when nothing is reading semihosting.
+pub static FAULT_LED: Handoff<Pin<gpio::F, 0, Output>> = Handoff::new();
+
 /// The eight words the core stacks on exception entry, in push order. Floating
 /// point state would follow on a core with an FPU; the M3 has none.
 #[repr(C)]
@@ -155,6 +163,11 @@ extern "C" fn report(frame: *const ExceptionFrame, exception: u32) -> ! {
     if cfsr & BFAR_VALID != 0 {
         crate::kprintln!("  bfar  {:#010x}", unsafe { scb::BFAR.read_volatile() });
     }
+
+    // HardFault ignores PRIMASK, so this can land inside a critical section
+    // that holds the LED, and try_with skips it then. Borrowing at all is
+    // sound only because this never returns to the code it interrupted.
+    sync::free(|cs| FAULT_LED.try_with(cs, |led| led.set_high()));
 
     #[cfg(feature = "fault-demo")]
     crate::demo::check(frame.pc);

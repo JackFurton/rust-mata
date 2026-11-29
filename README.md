@@ -40,6 +40,7 @@ kernel/src/mmio.rs   volatile access and bit-band aliases
 kernel/src/sysctl.rs clock gating and the PLL
 kernel/src/gpio.rs   typestate GPIO pins
 kernel/src/time.rs   SysTick, monotonic clock, delay
+kernel/src/sync.rs   critical sections, Mutex, Handoff
 kernel/src/peripherals.rs  the one owner of every peripheral
 kernel/src/misuse.rs code that must not compile, behind --features misuse-*
 kernel/src/demo.rs   deliberate faults, behind --features fault-demo

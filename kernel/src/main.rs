@@ -13,10 +13,15 @@ mod mmio;
 mod panic;
 #[allow(dead_code, reason = "most ports are not split yet")]
 mod peripherals;
+mod sync;
 mod sysctl;
 mod time;
 
-#[cfg(any(feature = "misuse-pin-twice", feature = "misuse-read-output"))]
+#[cfg(any(
+    feature = "misuse-pin-twice",
+    feature = "misuse-read-output",
+    feature = "misuse-share-unsend"
+))]
 mod misuse;
 
 #[cfg(feature = "fault-demo")]
@@ -57,6 +62,27 @@ fn kernel_main(mut p: peripherals::Peripherals) -> ! {
         end.since(start),
         end.ticks() < start.ticks()
     );
+
+    let (outer, after_inner) = sync::free(|_| {
+        let outer = sync::masked();
+        sync::free(|_| ());
+        (outer, sync::masked())
+    });
+    kprintln!(
+        "  nest   {outer} {after_inner} {} (expect true true false)",
+        sync::masked()
+    );
+
+    // Without the mask, the pended tick would run before the second read.
+    let (before, inside) = sync::free(|_| {
+        let before = time::Instant::now();
+        time::pend_tick();
+        (before, time::Instant::now())
+    });
+    let ran = time::Instant::now().since(before) >= 1;
+    kprintln!("  defer  {} {ran} (expect true true)", inside == before);
+
+    sync::free(|cs| fault::FAULT_LED.give(cs, led));
 
     #[cfg(feature = "fault-demo")]
     demo::fault_site();

@@ -25,7 +25,7 @@ jobs:
       - name: Typestate misuse does not compile
         shell: bash
         run: |
-          for case in pin-twice:E0382 read-output:E0599; do
+          for case in pin-twice:E0382 read-output:E0599 share-unsend:E0277; do
             feature="misuse-${case%%:*}"
             if cargo build --features "$feature" 2> misuse.log; then
               echo "$feature built, and must not"
@@ -56,6 +56,8 @@ jobs:
           grep -q '\.bss   0x00000000' boot.log
           grep -q 'led    1 0' boot.log
           grep -Eq 'delay  20[12] ticks, wrapped true' boot.log
+          grep -q 'nest   true true false' boot.log
+          grep -q 'defer  true true' boot.log
           test "$status" -eq 0
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.
@@ -70,4 +72,5 @@ jobs:
           grep -q 'hfsr  0x40000000 forced' fault.log
           grep -q 'cfsr  0x00010000 undefinstr' fault.log
           grep -q 'demo: pc matches fault_site' fault.log
+          grep -q 'demo: fault led lit' fault.log
           test "$status" -eq 0
