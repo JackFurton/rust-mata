@@ -1,12 +1,14 @@
 use crate::{
     gpio::{self, Gpio},
     sysctl::Sysctl,
+    time::SysTick,
 };
 
 /// One owner per peripheral block. Reset builds exactly one and hands it to
 /// `kernel_main` by value, and every driver's exclusivity rests on that.
 pub struct Peripherals {
     pub sysctl: Sysctl,
+    pub syst: SysTick,
     pub gpio_a: Gpio<gpio::A>,
     pub gpio_b: Gpio<gpio::B>,
     pub gpio_c: Gpio<gpio::C>,
@@ -23,6 +25,7 @@ impl Peripherals {
         unsafe {
             Self {
                 sysctl: Sysctl::steal(),
+                syst: SysTick::steal(),
                 gpio_a: Gpio::steal(),
                 gpio_b: Gpio::steal(),
                 gpio_c: Gpio::steal(),

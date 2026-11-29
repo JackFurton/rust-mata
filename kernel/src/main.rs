@@ -14,6 +14,7 @@ mod panic;
 #[allow(dead_code, reason = "most ports are not split yet")]
 mod peripherals;
 mod sysctl;
+mod time;
 
 #[cfg(any(feature = "misuse-pin-twice", feature = "misuse-read-output"))]
 mod misuse;
@@ -44,6 +45,18 @@ fn kernel_main(mut p: peripherals::Peripherals) -> ! {
     led.set_low();
     let low = led.is_set_high();
     kprintln!("  led    {} {} (expect 1 0)", high as u8, low as u8);
+
+    // TICKS starts just short of the wrap, so this delay crosses it.
+    let clocks = p.sysctl.use_pll();
+    time::start(p.syst, clocks);
+    let start = time::Instant::now();
+    time::delay(200);
+    let end = time::Instant::now();
+    kprintln!(
+        "  delay  {} ticks, wrapped {} (expect 201 or 202, true)",
+        end.since(start),
+        end.ticks() < start.ticks()
+    );
 
     #[cfg(feature = "fault-demo")]
     demo::fault_site();

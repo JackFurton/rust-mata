@@ -55,6 +55,7 @@ jobs:
           grep -q '\.data  0xc0ffee00' boot.log
           grep -q '\.bss   0x00000000' boot.log
           grep -q 'led    1 0' boot.log
+          grep -Eq 'delay  20[12] ticks, wrapped true' boot.log
           test "$status" -eq 0
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.
