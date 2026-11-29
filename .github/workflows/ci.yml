@@ -45,14 +45,14 @@ jobs:
       # Kernel output goes out on the UART, which QEMU puts on stdout, while
       # semihosting (only the fallback before the console starts) goes to
       # stderr. Grepping stdout alone is what checks that logging left
-      # semihosting. cargo run also exits with the kernel's own semihosting exit
-      # code, which is checked separately: a panic or a fault fails the job even
-      # if the expected lines were printed first.
-      - name: Boot under QEMU
+      # semihosting. After the boot checks the kernel runs its shell, which
+      # shell.py types ci/session.txt into; the session ends with `exit 3`, so
+      # the status proves the last command ran rather than the boot just ending.
+      - name: Boot under QEMU and drive the shell
         shell: bash
         run: |
           set +e
-          timeout 60 cargo run --release | tee boot.log
+          python3 ci/shell.py ci/session.txt cargo run --release | tee boot.log
           status=${PIPESTATUS[0]}
           set -e
           grep -q '\.data  0xc0ffee00' boot.log
@@ -65,7 +65,17 @@ jobs:
           grep -q 'tasks  a0 b0 a1 b1 a2 b2' boot.log
           grep -q 'slice  true true' boot.log
           grep -q 'prio   0 ticks late' boot.log
-          test "$status" -eq 0
+          grep -qx 'hello   world' boot.log
+          grep -qx 'fixed' boot.log
+          grep -q 'unknown command: frob' boot.log
+          grep -Eqx 'up [0-9]+ ms' boot.log
+          # The shell reuses an exited task's slot rather than taking slot 7.
+          grep -Eqx '1 +1 +running' boot.log
+          grep -Eqx 'x{59}' boot.log
+          grep -q 'exit: not a number: nope' boot.log
+          # One prompt per line typed. A CRLF read as two line ends adds one.
+          test "$(grep -o 'mata> ' boot.log | wc -l)" -eq "$(wc -l < ci/session.txt)"
+          test "$status" -eq 3
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.
       - name: Report a deliberate fault

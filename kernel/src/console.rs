@@ -1,4 +1,5 @@
-//! Kernel output over UART0, queued and sent from the UART interrupt.
+//! The kernel's terminal on UART0. Output is queued and sent from the UART
+//! interrupt, and input is queued by it for `read`.
 //!
 //! Before `start` there is no UART to talk through, so output falls back to
 //! semihosting, which needs nothing configured.
@@ -18,6 +19,9 @@ use crate::{
 struct Console {
     uart: Uart,
     tx: Ring<512>,
+    rx: Ring<64>,
+    /// RX interrupts masked because `rx` filled up.
+    throttled: bool,
 }
 
 static CONSOLE: Handoff<Console> = Handoff::new();
@@ -25,13 +29,15 @@ static READY: AtomicBool = AtomicBool::new(false);
 static SENT_BY_INTERRUPT: AtomicU32 = AtomicU32::new(0);
 
 pub fn start(mut uart: Uart) {
-    uart.listen(uart::INT_TX);
+    uart.listen(uart::INT_TX | uart::INT_RX | uart::INT_RX_TIMEOUT);
     sync::free(|cs| {
         CONSOLE.give(
             cs,
             Console {
                 uart,
                 tx: Ring::new(),
+                rx: Ring::new(),
+                throttled: false,
             },
         )
     });
@@ -70,6 +76,34 @@ impl Console {
         sent
     }
 
+    fn receive(&mut self) {
+        // Cleared before draining, so a byte that lands after the last read
+        // raises a fresh interrupt instead of sitting in the FIFO unannounced.
+        self.uart.clear(uart::INT_RX | uart::INT_RX_TIMEOUT);
+        while self.rx.free() > 0 {
+            let Some(byte) = self.uart.read() else {
+                return;
+            };
+            self.rx.push(byte);
+        }
+        // Full. Bytes left in the FIFO keep the RX interrupt asserted, so stop
+        // listening until `read` makes room, rather than drop them. QEMU holds
+        // the rest of a paste back meanwhile; silicon overruns after 16 more,
+        // which is no worse than dropping here.
+        self.uart.unlisten(uart::INT_RX | uart::INT_RX_TIMEOUT);
+        self.throttled = true;
+    }
+
+    fn read(&mut self) -> Option<u8> {
+        let byte = self.rx.pop();
+        if self.throttled {
+            self.throttled = false;
+            self.uart.listen(uart::INT_RX | uart::INT_RX_TIMEOUT);
+            self.receive();
+        }
+        byte
+    }
+
     fn send_polled(&mut self, bytes: &[u8]) {
         while let Some(byte) = self.tx.pop() {
             self.uart.write_blocking(byte);
@@ -81,7 +115,13 @@ impl Console {
 }
 
 pub extern "C" fn uart0() {
-    if let Some(sent) = sync::free(|cs| CONSOLE.try_with(cs, Console::pump)) {
+    let sent = sync::free(|cs| {
+        CONSOLE.try_with(cs, |console| {
+            console.receive();
+            console.pump()
+        })
+    });
+    if let Some(sent) = sent {
         SENT_BY_INTERRUPT.fetch_add(sent, Ordering::Relaxed);
     }
 }
@@ -89,6 +129,11 @@ pub extern "C" fn uart0() {
 /// Bytes the interrupt has sent, as opposed to the writer priming the FIFO.
 pub fn sent_by_interrupt() -> u32 {
     SENT_BY_INTERRUPT.load(Ordering::Relaxed)
+}
+
+/// The oldest byte typed and not yet read.
+pub fn read() -> Option<u8> {
+    sync::free(|cs| CONSOLE.try_with(cs, Console::read)).flatten()
 }
 
 /// Queue `bytes` all at once, so a line cannot be split by a task that

@@ -5,7 +5,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use crate::{
     console, debug,
     gpio::{self, Output, Pin},
-    kprint, kprintln, sched, sync, time,
+    kprint, kprintln, sched, shell, sync, time,
 };
 
 /// Witnesses for the two halves of RAM setup. Read volatile so the compiler
@@ -77,8 +77,8 @@ static STACK_CHECK: sched::Stack<256> = sched::Stack::new();
 static STACK_SPIN: [sched::Stack<128>; 2] = [sched::Stack::new(), sched::Stack::new()];
 static STACK_SLEEPER: sched::Stack<128> = sched::Stack::new();
 
-/// Two tasks taking turns by yielding, then the preemption checks. Those end
-/// with an exit, so they decide the exit status once `sched::start` runs.
+/// Two tasks taking turns by yielding, then the preemption checks, then the
+/// shell.
 ///
 /// The turn-taking output is only deterministic because each task yields long
 /// before its 10 ms slice runs out.
@@ -127,7 +127,8 @@ extern "C" fn preemption(_: usize) -> ! {
     kprintln!("  slice  {} {} (expect true true)", spins[0], spins[1]);
     let late = LATENESS.load(Ordering::Relaxed);
     kprintln!("  prio   {late} ticks late (expect 0)");
-    debug::exit(0)
+    shell::spawn();
+    sched::exit()
 }
 
 extern "C" fn spin(index: usize) -> ! {

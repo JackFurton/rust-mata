@@ -27,7 +27,8 @@ pub const TICK_HZ: u32 = 1000;
 /// Starts 100 ticks short of wrapping, as Linux starts jiffies five minutes
 /// short, so code that compares ticks with `<` breaks on every boot rather than
 /// 49.7 days in.
-static TICKS: AtomicU32 = AtomicU32::new(0u32.wrapping_sub(100));
+static TICKS: AtomicU32 = AtomicU32::new(FIRST_TICK);
+const FIRST_TICK: u32 = 0u32.wrapping_sub(100);
 
 pub struct SysTick(());
 
@@ -47,6 +48,11 @@ pub fn start(_syst: SysTick, clocks: Clocks) {
         mmio::write(SYST_CVR, 0);
         mmio::write(SYST_CSR, CLKSOURCE_CORE | TICKINT | ENABLE);
     }
+}
+
+/// Milliseconds since `start`, wrapping after 49.7 days.
+pub fn uptime_ms() -> u32 {
+    Instant::now().since(Instant(FIRST_TICK)) * (1000 / TICK_HZ)
 }
 
 /// Raise SysTick now, as if a tick had arrived, which costs the clock a tick.
