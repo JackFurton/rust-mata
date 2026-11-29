@@ -10,13 +10,14 @@ mod fault;
 )]
 mod gpio;
 mod mmio;
+mod mpu;
 mod panic;
 #[allow(dead_code, reason = "most ports are not split yet")]
 mod peripherals;
 mod sched;
 #[cfg_attr(
-    feature = "fault-demo",
-    allow(dead_code, reason = "the fault demo replaces the task check")
+    any(feature = "fault-demo", feature = "overflow-demo"),
+    allow(dead_code, reason = "the demos replace the task check")
 )]
 mod selftest;
 mod sync;
@@ -30,7 +31,7 @@ mod time;
 ))]
 mod misuse;
 
-#[cfg(feature = "fault-demo")]
+#[cfg(any(feature = "fault-demo", feature = "overflow-demo"))]
 mod demo;
 
 fn kernel_main(mut p: peripherals::Peripherals) -> ! {
@@ -53,7 +54,10 @@ fn kernel_main(mut p: peripherals::Peripherals) -> ! {
     #[cfg(feature = "fault-demo")]
     sched::spawn(demo::fault_site, 0, &demo::STACK, 1);
 
-    #[cfg(not(feature = "fault-demo"))]
+    #[cfg(feature = "overflow-demo")]
+    sched::spawn(demo::overflow, 0, &demo::STACK, 1);
+
+    #[cfg(not(any(feature = "fault-demo", feature = "overflow-demo")))]
     selftest::spawn_tasks();
 
     sched::start()

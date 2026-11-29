@@ -13,6 +13,7 @@ bench = false
 
 [features]
 fault-demo = []
+overflow-demo = []
 # Each must fail to build; CI checks the error. Never enable with --all-features.
 misuse-pin-twice = []
 misuse-read-output = []

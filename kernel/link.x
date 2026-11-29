@@ -9,6 +9,7 @@ MEMORY
    stack has to be placed here rather than by any code we write. It grows down
    from the top of RAM toward .bss. */
 __stack_top = ORIGIN(RAM) + LENGTH(RAM);
+__ram_start = ORIGIN(RAM);
 
 ENTRY(reset);
 

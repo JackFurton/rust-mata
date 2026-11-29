@@ -20,7 +20,7 @@ use core::{
 };
 
 use crate::{
-    mmio,
+    mmio, mpu,
     sync::{self, Mutex},
     time::Instant,
 };
@@ -30,7 +30,8 @@ const PENDSVSET: u32 = 1 << 28;
 const SHPR3: usize = 0xE000_ED20;
 const PENDSV_PRIORITY: u32 = 0xFF << 16;
 
-const MAX_TASKS: usize = 8;
+/// One MPU region per task for its stack guard, so no more tasks than regions.
+const MAX_TASKS: usize = mpu::REGIONS;
 
 /// How long a task runs before an equal-priority task gets a turn.
 const SLICE_TICKS: u32 = 10;
@@ -39,24 +40,33 @@ const SLICE_TICKS: u32 = 10;
 const IDLE_PRIORITY: u8 = 0;
 const PRIORITIES: usize = 8;
 
-/// A task's stack. 8-byte aligned, since AAPCS wants SP aligned to 8 at every
-/// call and the initial frame is built at the top.
-#[repr(C, align(8))]
+/// A task's stack. The lowest `mpu::GUARD_BYTES` are an MPU guard, so running
+/// off the bottom faults instead of overwriting whatever is below, and the
+/// alignment is the guard's: an MPU region must be aligned to its size.
+#[repr(C, align(32))]
 pub struct Stack<const WORDS: usize> {
     words: UnsafeCell<[u32; WORDS]>,
     claimed: AtomicBool,
 }
+
+const GUARD_WORDS: usize = mpu::GUARD_BYTES as usize / 4;
 
 // Only `spawn` touches `words`, and only after winning `claimed`.
 unsafe impl<const WORDS: usize> Sync for Stack<WORDS> {}
 
 impl<const WORDS: usize> Stack<WORDS> {
     pub const fn new() -> Self {
-        const { assert!(WORDS.is_multiple_of(2) && WORDS >= 16) };
+        const { assert!(WORDS.is_multiple_of(2) && WORDS >= 16 + GUARD_WORDS) };
         Self {
             words: UnsafeCell::new([0; WORDS]),
             claimed: AtomicBool::new(false),
         }
+    }
+
+    /// The guard's address range.
+    pub fn guard(&self) -> core::ops::Range<u32> {
+        let base = self.words.get() as u32;
+        base..base + mpu::GUARD_BYTES
     }
 }
 
@@ -192,6 +202,7 @@ fn add<const WORDS: usize>(
             priority,
             state: State::Ready,
         });
+        mpu::guard(slot, stack.guard().start);
     });
 }
 
@@ -201,12 +212,14 @@ pub fn start() -> ! {
     static IDLE_STACK: Stack<64> = Stack::new();
     add(idle, 0, &IDLE_STACK, IDLE_PRIORITY);
 
+    mpu::enable();
+
     // The first switch saves r4-r11 for a task that does not exist yet, so
-    // PSP has to point somewhere that can take eight words.
-    static DISCARD: Stack<16> = Stack::new();
+    // PSP has to point somewhere that can take eight words. It has no guard.
+    static DISCARD: Stack<24> = Stack::new();
     unsafe {
         mmio::write(SHPR3, mmio::read(SHPR3) | PENDSV_PRIORITY);
-        let top = DISCARD.words.get() as u32 + 16 * 4;
+        let top = DISCARD.words.get() as u32 + 24 * 4;
         core::arch::asm!("msr psp, {}", in(reg) top, options(nomem, nostack, preserves_flags));
     }
     STARTED.store(true, Ordering::Relaxed);
@@ -268,6 +281,12 @@ pub fn exit() -> ! {
     });
     yield_now();
     unreachable!("an exited task was scheduled");
+}
+
+/// The running task's slot, for the fault report. `None` before `start`, and
+/// when the fault landed while the scheduler itself was borrowed.
+pub fn current(cs: sync::CriticalSection<'_>) -> Option<usize> {
+    SCHEDULER.borrow(cs).try_borrow().ok()?.current
 }
 
 /// Store the outgoing task's stack pointer and return the next one's.

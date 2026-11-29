@@ -16,6 +16,7 @@ mod scb {
 
 use crate::{
     gpio::{self, Output, Pin},
+    sched,
     sync::{self, Handoff},
 };
 
@@ -93,6 +94,12 @@ const USAGE_FAULT_FLAGS: &[(u32, &str)] = &[
 const HARD_FAULT_FLAGS: &[(u32, &str)] = &[(1, "vecttbl"), (30, "forced"), (31, "debugevt")];
 
 const MMFAR_VALID: u32 = 1 << 7;
+const STACKING_ERRORS: u32 = (1 << 3) | (1 << 4) | (1 << 11) | (1 << 12);
+
+unsafe extern "C" {
+    static __ram_start: u32;
+    static __stack_top: u32;
+}
 const BFAR_VALID: u32 = 1 << 15;
 
 fn exception_name(number: u32) -> &'static str {
@@ -115,12 +122,6 @@ fn exception_name(number: u32) -> &'static str {
 /// HardFault`. Everything below therefore reads memory it was handed and does
 /// nothing that could fault on its own.
 extern "C" fn report(frame: *const ExceptionFrame, exception: u32, exc_return: u32) -> ! {
-    // Safe as long as the stacking itself succeeded. It may not have: a fault
-    // while pushing the frame sets CFSR.STKERR and leaves this pointing at
-    // whatever the stack pointer had reached, so the values below are evidence
-    // rather than truth.
-    let frame = unsafe { &*frame };
-
     let cfsr = unsafe { scb::CFSR.read_volatile() };
     let hfsr = unsafe { scb::HFSR.read_volatile() };
 
@@ -129,19 +130,42 @@ extern "C" fn report(frame: *const ExceptionFrame, exception: u32, exc_return: u
         exception_name(exception),
         exception
     );
+    if let Some(task) = sync::free(sched::current) {
+        crate::kprintln!("  task  {task}");
+    }
+
+    // A wild stack pointer would make reading the frame fault in here, so
+    // only read it if it lies in RAM. The MPU is off during HardFault (see
+    // mpu), so a frame in a stack guard is still readable.
+    let address = frame as u32;
+    let ram = &raw const __ram_start as u32..&raw const __stack_top as u32;
     let stack = if exc_return & 4 != 0 { "psp" } else { "msp" };
-    crate::kprintln!("  stack {stack} {:#010x}", frame as *const _ as u32);
-    crate::kprintln!("  pc    {:#010x}", frame.pc);
-    crate::kprintln!("  lr    {:#010x}", frame.lr);
-    crate::kprintln!("  xpsr  {:#010x}", frame.xpsr);
-    crate::kprintln!(
-        "  r0-r3 {:#010x} {:#010x} {:#010x} {:#010x}",
-        frame.r0,
-        frame.r1,
-        frame.r2,
-        frame.r3
-    );
-    crate::kprintln!("  r12   {:#010x}", frame.r12);
+    crate::kprintln!("  stack {stack} {address:#010x}");
+    let frame = (ram.start <= address
+        && address <= ram.end - core::mem::size_of::<ExceptionFrame>() as u32)
+        .then(|| unsafe { &*frame });
+
+    match frame {
+        None => crate::kprintln!("  frame outside RAM, not read"),
+        Some(frame) => {
+            // A fault while pushing the frame leaves this pointing at whatever
+            // SP had reached, holding whatever was there before.
+            if cfsr & STACKING_ERRORS != 0 {
+                crate::kprintln!("  frame not stacked, values are stale");
+            }
+            crate::kprintln!("  pc    {:#010x}", frame.pc);
+            crate::kprintln!("  lr    {:#010x}", frame.lr);
+            crate::kprintln!("  xpsr  {:#010x}", frame.xpsr);
+            crate::kprintln!(
+                "  r0-r3 {:#010x} {:#010x} {:#010x} {:#010x}",
+                frame.r0,
+                frame.r1,
+                frame.r2,
+                frame.r3
+            );
+            crate::kprintln!("  r12   {:#010x}", frame.r12);
+        }
+    }
 
     // FORCED means the fault escalated: a MemManage, BusFault or UsageFault
     // arrived with its own handler disabled, so it came here instead. CFSR
@@ -157,11 +181,12 @@ extern "C" fn report(frame: *const ExceptionFrame, exception: u32, exc_return: u
     crate::kprintln!();
 
     // The address registers only hold a fault address when their valid bit is
-    // set; otherwise they are stale from an earlier fault. Neither branch is
-    // reachable on QEMU's lm3s6965evb, which returns data for unassigned
-    // addresses instead of raising a BusFault; the MPU will make them live.
-    if cfsr & MMFAR_VALID != 0 {
-        crate::kprintln!("  mmfar {:#010x}", unsafe { scb::MMFAR.read_volatile() });
+    // set; otherwise they are stale from an earlier fault. MMFAR is live via
+    // the stack guards. BFAR is not reachable on QEMU's lm3s6965evb, which
+    // returns data for unassigned addresses instead of raising a BusFault.
+    let mmfar = (cfsr & MMFAR_VALID != 0).then(|| unsafe { scb::MMFAR.read_volatile() });
+    if let Some(mmfar) = mmfar {
+        crate::kprintln!("  mmfar {mmfar:#010x}");
     }
     if cfsr & BFAR_VALID != 0 {
         crate::kprintln!("  bfar  {:#010x}", unsafe { scb::BFAR.read_volatile() });
@@ -172,10 +197,10 @@ extern "C" fn report(frame: *const ExceptionFrame, exception: u32, exc_return: u
     // sound only because this never returns to the code it interrupted.
     sync::free(|cs| FAULT_LED.try_with(cs, |led| led.set_high()));
 
-    #[cfg(feature = "fault-demo")]
-    crate::demo::check(frame.pc);
+    #[cfg(any(feature = "fault-demo", feature = "overflow-demo"))]
+    crate::demo::check(frame.map(|f| f.pc), mmfar);
 
-    #[cfg(not(feature = "fault-demo"))]
+    #[cfg(not(any(feature = "fault-demo", feature = "overflow-demo")))]
     halt()
 }
 
