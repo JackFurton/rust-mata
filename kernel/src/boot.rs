@@ -1,6 +1,6 @@
 //! Reset path: vector table, RAM initialisation, entry into the kernel.
 
-use crate::fault::fault_entry;
+use crate::{fault::fault_entry, time::sys_tick};
 
 unsafe extern "C" {
     static mut __sbss: u32;
@@ -41,7 +41,7 @@ static EXCEPTIONS: [Vector; 14] = [
     Vector { reserved: 0 },          // 12
     Vector { reserved: 0 },          // 13
     Vector { handler: fault_entry }, // 14 PendSV
-    Vector { handler: fault_entry }, // 15 SysTick
+    Vector { handler: sys_tick },    // 15 SysTick
 ];
 
 /// First instruction executed after reset, with SP already loaded from the
