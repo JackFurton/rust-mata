@@ -58,6 +58,7 @@ jobs:
           grep -Eq 'delay  20[12] ticks, wrapped true' boot.log
           grep -q 'nest   true true false' boot.log
           grep -q 'defer  true true' boot.log
+          grep -q 'tasks  a0 b0 a1 b1 a2 b2' boot.log
           test "$status" -eq 0
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.
@@ -69,6 +70,7 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
           grep -q 'fault: HardFault (exception 3)' fault.log
+          grep -q 'stack psp' fault.log
           grep -q 'hfsr  0x40000000 forced' fault.log
           grep -q 'cfsr  0x00010000 undefinstr' fault.log
           grep -q 'demo: pc matches fault_site' fault.log
