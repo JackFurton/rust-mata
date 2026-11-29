@@ -51,7 +51,7 @@ fn kernel_main(mut p: peripherals::Peripherals) -> ! {
     // Faulting inside a task puts the frame on PSP, which is the case the
     // fault entry's stack selection exists for.
     #[cfg(feature = "fault-demo")]
-    sched::spawn(demo::fault_site, &demo::STACK);
+    sched::spawn(demo::fault_site, 0, &demo::STACK, 1);
 
     #[cfg(not(feature = "fault-demo"))]
     selftest::spawn_tasks();

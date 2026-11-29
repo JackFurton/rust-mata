@@ -66,27 +66,26 @@ pub fn critical_sections() {
 
 static STACK_A: sched::Stack<256> = sched::Stack::new();
 static STACK_B: sched::Stack<256> = sched::Stack::new();
+static STACK_CHECK: sched::Stack<256> = sched::Stack::new();
+static STACK_SPIN: [sched::Stack<128>; 2] = [sched::Stack::new(), sched::Stack::new()];
+static STACK_SLEEPER: sched::Stack<128> = sched::Stack::new();
 
-/// Two tasks taking turns. The last to finish exits, so this decides the exit
-/// status once `sched::start` runs.
+/// Two tasks taking turns by yielding, then the preemption checks. Those end
+/// with an exit, so they decide the exit status once `sched::start` runs.
+///
+/// The turn-taking output is only deterministic because each task yields long
+/// before its 10 ms slice runs out.
 pub fn spawn_tasks() {
     kprint!("  tasks ");
-    sched::spawn(task_a, &STACK_A);
-    sched::spawn(task_b, &STACK_B);
+    sched::spawn(take_turns, 0, &STACK_A, 1);
+    sched::spawn(take_turns, 1, &STACK_B, 1);
 }
 
-const TASKS: u32 = 2;
 static FINISHED: AtomicU32 = AtomicU32::new(0);
 
-extern "C" fn task_a() -> ! {
-    run_task('a', 0xA000_0000)
-}
-
-extern "C" fn task_b() -> ! {
-    run_task('b', 0xB000_0000)
-}
-
-fn run_task(name: char, seed: u32) -> ! {
+extern "C" fn take_turns(index: usize) -> ! {
+    let name = (b'a' + index as u8) as char;
+    let seed = 0xA000_0000 + ((index as u32) << 28);
     for round in 0..3 {
         kprint!(" {name}{round}");
         if !registers_survive_yield(seed + round) {
@@ -94,13 +93,56 @@ fn run_task(name: char, seed: u32) -> ! {
             debug::exit(1);
         }
     }
-    if FINISHED.fetch_add(1, Ordering::Relaxed) + 1 == TASKS {
+    if FINISHED.fetch_add(1, Ordering::Relaxed) + 1 == 2 {
         kprintln!();
-        debug::exit(0);
+        sched::spawn(preemption, 0, &STACK_CHECK, 3);
     }
-    loop {
-        sched::yield_now();
+    sched::exit()
+}
+
+static DEADLINE: AtomicU32 = AtomicU32::new(0);
+static SPINS: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+static LATENESS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Two spinners that never yield race to one shared deadline, while a
+/// higher-priority task wakes every 10 ticks. Without preemption the first
+/// spinner would run out the clock and the second would count nothing; without
+/// priorities the sleeper would wait behind a spinner's slice.
+extern "C" fn preemption(_: usize) -> ! {
+    let deadline = time::Instant::now().plus(60);
+    DEADLINE.store(deadline.ticks(), Ordering::Relaxed);
+    sched::spawn(spin, 0, &STACK_SPIN[0], 1);
+    sched::spawn(spin, 1, &STACK_SPIN[1], 1);
+    sched::spawn(sleeper, 0, &STACK_SLEEPER, 2);
+    sched::sleep_until(deadline.plus(5));
+
+    let spins = SPINS.each_ref().map(|s| s.load(Ordering::Relaxed) > 0);
+    kprintln!("  slice  {} {} (expect true true)", spins[0], spins[1]);
+    let late = LATENESS.load(Ordering::Relaxed);
+    kprintln!("  prio   {late} ticks late (expect 0)");
+    debug::exit(0)
+}
+
+extern "C" fn spin(index: usize) -> ! {
+    let deadline = time::Instant::from_ticks(DEADLINE.load(Ordering::Relaxed));
+    let mut count = 0u32;
+    while !time::Instant::now().is_at_or_after(deadline) {
+        count = count.wrapping_add(1);
     }
+    SPINS[index].store(count, Ordering::Relaxed);
+    sched::exit()
+}
+
+extern "C" fn sleeper(_: usize) -> ! {
+    let mut next = time::Instant::now();
+    let mut worst = 0;
+    for _ in 0..5 {
+        next = next.plus(10);
+        sched::sleep_until(next);
+        worst = worst.max(time::Instant::now().since(next));
+    }
+    LATENESS.store(worst, Ordering::Relaxed);
+    sched::exit()
 }
 
 /// Load r4-r11 with values from `seed`, yield, and check they came back. Has to

@@ -59,6 +59,8 @@ jobs:
           grep -q 'nest   true true false' boot.log
           grep -q 'defer  true true' boot.log
           grep -q 'tasks  a0 b0 a1 b1 a2 b2' boot.log
+          grep -q 'slice  true true' boot.log
+          grep -q 'prio   0 ticks late' boot.log
           test "$status" -eq 0
       # The fixture faults on purpose and the report decides the exit status, so
       # a report that points at the wrong instruction fails the job.
